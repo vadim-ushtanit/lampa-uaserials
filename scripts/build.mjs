@@ -37,7 +37,7 @@ const REGISTRY_ENTRY = `var Balancers = [{
 
 const upstream = await loadUpstream(process.argv[2]);
 const crypto = await bundleCrypto(['pbkdf2', 'sha512', 'aes', 'enc-hex', 'enc-utf8']);
-const module = crypto + await readFile(path('src/uaserials.js'), 'utf8') + await readFile(path('src/catalog.js'), 'utf8');
+const module = crypto + await readFile(path('src/uaserials.js'), 'utf8') + await readFile(path('src/catalog.js'), 'utf8') + await readFile(path('src/kodik.js'), 'utf8');
 const upstreamStamp = (upstream.split('\n', 1)[0] || '').replace(/^\/\/\s*/, '').trim();
 
 let out = upstream;
@@ -51,7 +51,16 @@ out = out.replace(/(\n {6}initMain\(\);)(\r?\n)/, (m, call, nl) => {
   return call + nl + '      uaserials.initCatalog();' + nl;
 });
 if (!out.includes('uaserials.initCatalog();')) throw new Error('patch point "initMain call" not found; update scripts/build.mjs');
-// 4. Mark the version so it's clear in Lampa which build is installed.
+// 4. Kodik: relabel links to the file they really point at and probe the unlisted 720/1080 files
+//    (src/kodik.js). Runs once per link response, then upstream's own handler continues.
+out = replaceOnce(out,
+  'network["native"](component.proxyLink(last_info, prox), function (json) {',
+  'network["native"](component.proxyLink(last_info, prox), function onKodikLinks(json) {\n' +
+  '                if (json && json.links && !json.uas_checked) return kodikQuality.upgrade(json, decode, onKodikLinks, function (u, ok, fail) {\n' +
+  '                  kodikQuality.probe(component.proxyStream(component.fixLinkProtocol(u, prefer_http, true), \'kodik\'), ok, fail);\n' +
+  '                });',
+  'kodik getLinks callback');
+// 5. Mark the version so it's clear in Lampa which build is installed.
 out = out.replace(/var mod_version = '([^']+)';/, (_, v) => `var mod_version = '${v}+ua';`);
 out = `// online_mod + UASerials | upstream: ${upstreamStamp} | built: ${new Date().toISOString()}\n` + out;
 

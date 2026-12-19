@@ -10,12 +10,13 @@ source (uaserials.com, Ukrainian dubs). Published at
 |---|---|
 | `src/uaserials.js` | The UASerials source module. **ES5 only** (old TV browsers): no arrow functions, `let`/`const`, template strings, classes. |
 | `src/catalog.js` | Catalogue: `Lampa.Api.sources.uaserials` (`category` = rows per section, `list` = paged section, `full` = open a card) + "UASerials" menu item. Appended after `src/uaserials.js`; started by a build patch right after upstream's `initMain();`. ES5. |
-| `scripts/build.mjs` | Downloads upstream `online_mod.js` (or takes a local path), inlines crypto-js + `src/uaserials.js` + `src/catalog.js` before `var Balancers = [{`, registers `uaserials` first, adds `+ua` to `mod_version`, syntax-checks, writes `dist/`. Fails loudly if the patch points move. |
+| `src/kodik.js` | `kodikQuality`: fix for upstream's **Kodik** source (relabel + probe hidden 720/1080 files). Hooked by a build patch into Kodik's `getLinks` callback (`function onKodikLinks`). ES5. |
+| `scripts/build.mjs` | Downloads upstream `online_mod.js` (or takes a local path), inlines crypto-js + `src/uaserials.js` + `src/catalog.js` + `src/kodik.js` before `var Balancers = [{`, registers `uaserials` first, adds `+ua` to `mod_version`, syntax-checks, writes `dist/`. Fails loudly if the patch points move. |
 | `scripts/crypto-bundle.mjs` | Bundles only the needed crypto-js 4.2.0 modules (MIT) into an ES5 closure exposed as `UasCryptoJS`. |
 | `scripts/dev-proxy.mjs` | CORS proxy (upstream worker URL format `enc/<b64 prefix>/<rest>`, `param/Name=v/`), allowlist uaserials.com + tortuga.tw, also mirrors Lampa at `/lampa/`. Args: `[port] [host]`. |
 | `mac/` | AppleScript control app for the Mac home-proxy service + `build-app.sh`. |
 | `site/index.html` | GitHub Pages landing page. |
-| `test/*.test.mjs` | `npm test` (node:test). Pure decoders are loaded by slicing `src/uaserials.js` between marker comments, so keep those comments (`// Decrypted tabs -> tortuga pages to load.`, `uaserials.initSettings`, `// Passphrase for the player blobs`, and in catalog.js `uaserials.SECTIONS =` / `// TMDB card -> uaserials page`) intact. |
+| `test/*.test.mjs` | `npm test` (node:test). Pure decoders are loaded by slicing `src/uaserials.js` between marker comments, so keep those comments (`// Decrypted tabs -> tortuga pages to load.`, `uaserials.initSettings`, `// Passphrase for the player blobs`, and in catalog.js `uaserials.SECTIONS =` / `// TMDB card -> uaserials page`) intact. `test/kodik.test.mjs` loads all of `src/kodik.js`. |
 
 Upstream code is **not** stored here (upstream repo has no license). CI fetches it on every
 build. For local builds keep a copy outside the repo, e.g. `git clone --depth 1 https://github.com/nb557/plugins ../plugins-ref`
@@ -98,6 +99,17 @@ Check playback via `document.querySelector('video')` (`currentTime` advancing, `
 
 `.claude/launch.json` starts the repo's dev proxy on **8788**, because **8787 is taken by the
 user's home proxy service** (below).
+
+## Upstream Kodik quality (checked 2026-12-20)
+
+Kodik's link API (the POST URL found in `app.player_single…js`) lists at most 240/360/480/720, and for many
+films its "720" points at **`…/480.mp4:hls:manifest.m3u8`**. The CDN (`*.solodcdn.com`) path is signed per
+directory + expiry, not per file, so `720.mp4` / `1080.mp4` in the same directory work when the file exists
+(checked by decoding the H.264 SPS of segments: real 1280×536 / 1920×804). Missing files → HTTP 500; 2160 never
+exists. Series/anime checked (Squid Game, Frieren) have a real 720 and no 1080. The CDN sends CORS headers, even for
+Origin lampa.mx. `kodikQuality.upgrade` relabels each key to the file it points at and probes only qualities above
+the top one (≤ 2 playlist requests, 8 s cap). In a desktop browser the kodikplayer.com page has no CORS, so web
+testing needs Settings → Kodik proxy on (upstream's public cors worker); the TV doesn't.
 
 ## Upstream CDNVideoHub on webOS (checked 2026-12-19)
 

@@ -43,6 +43,7 @@ node scripts/build.mjs path/to/online_mod.js # or use a local copy
 | Series: seasons → episodes → voices (direct HLS + VTT subtitles) | done |
 | Films: one HLS link + subtitles; multi-track films (1+1 / Дубляж …) as voices | done |
 | Catalogue in the menu: sections → paged lists → TMDB card (via IMDb id) that plays the exact page | done |
+| Upstream Kodik: real 720/1080 files that Kodik's API hides (many films; series stay 720) | done |
 
 How a title resolves: uaserials page → decrypted tabs (`Плеєр` → `tortuga.tw/embed/ID` for series,
 `tortuga.tw/vod/ID` for films; `Трейлер` is skipped) → the tortuga page's `file` field → for series a
