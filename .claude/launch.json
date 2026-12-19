@@ -4,8 +4,9 @@
     {
       "name": "dev-proxy",
       "runtimeExecutable": "node",
-      "runtimeArgs": ["scripts/dev-proxy.mjs", "8787"],
-      "port": 8787
+      "runtimeArgs": ["scripts/dev-proxy.mjs", "8788"],
+      "port": 8788,
+      "url": "http://127.0.0.1:8788"
     }
   ]
 }
