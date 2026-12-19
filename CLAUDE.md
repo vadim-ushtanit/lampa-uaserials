@@ -99,10 +99,21 @@ Check playback via `document.querySelector('video')` (`currentTime` advancing, `
 `.claude/launch.json` starts the repo's dev proxy on **8788**, because **8787 is taken by the
 user's home proxy service** (below).
 
+## Upstream CDNVideoHub on webOS (checked 2026-12-19)
+
+"Unable to get a link" on the TV is upstream behaviour, not ours. `plapi.cdnvideohub.com/api/v1/player/sv/playlist`
+answers any origin, but `…/sv/video/<vkId>?vt=…` returns **403 when Origin or Referer is `lampa.mx`, or when
+both are missing** (any other origin, even example.com, gets 200). Upstream sends Origin/Referer
+`b1.loftfilm3.link` only on Android; its `online_mod_proxy_cdnvideohub` is forced off at startup and only has
+a proxy in the author's debug mode. Stream files (`*.okcdn.ru`, mp4 + HLS) play fine without Origin
+(mp4 with Origin lampa.mx → 400, but `<video src>` sends none). So only the link call would need a proxy.
+
 ## User's setup
 
 - GitHub: `vadim-ushtanit/lampa-uaserials` (public; Pages from Actions). `gh` has `workflow` scope.
-- Target device: **LG TV (webOS)**, not yet tested on the TV. Home proxy = the user's Mac:
+- Target device: **LG TV (webOS)**. Tested by the user 2026-12-19: plugin installed from the Pages URL,
+  **UASerials works on the TV with the proxy off** (catalogue, cards, playback), so that webOS Lampa doesn't
+  enforce CORS and its player fetches tortuga streams without a foreign Origin. Optional home proxy = the user's Mac:
   launch agent `~/Library/LaunchAgents/com.lampa-uaserials.proxy.plist` runs
   `/usr/local/bin/node ~/Library/Application Support/lampa-uaserials-proxy/proxy.mjs 8787 0.0.0.0`
   (a **copy** of `scripts/dev-proxy.mjs`: re-copy it there and restart after changing the proxy),
