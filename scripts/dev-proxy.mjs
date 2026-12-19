@@ -2,7 +2,10 @@
 // and tortuga.tw pages cross-origin). Understands the same URL format as upstream's
 // cloudflare_worker.js ("enc/<base64 prefix>/<rest>", "param/Name=value/").
 // Only forwards to uaserials.com and tortuga.tw. Listens on 127.0.0.1 only.
-// Usage: node scripts/dev-proxy.mjs [port]   then set Proxy URL in Lampa to http://127.0.0.1:<port>/
+// It also mirrors Lampa's web build at /lampa/ (from yumata.github.io/lampa/), so Lampa and the
+// proxy share one origin; browsers that block public pages from calling localhost still work.
+// Usage: node scripts/dev-proxy.mjs [port]
+//   open http://127.0.0.1:<port>/lampa/ and set Proxy URL in Lampa to http://127.0.0.1:<port>/
 import http from 'node:http';
 
 const port = Number(process.argv[2] || process.env.PORT || 8787);
@@ -36,8 +39,22 @@ const cors = {
   'Access-Control-Allow-Private-Network': 'true',
 };
 
+async function mirrorLampa(req, res) {
+  const url = new URL(req.url.replace(/^\/lampa\/?/, ''), 'https://yumata.github.io/lampa/');
+  if (url.hostname !== 'yumata.github.io' || !url.pathname.startsWith('/lampa/')) return res.writeHead(400).end();
+  try {
+    const up = await fetch(url, { headers: { 'User-Agent': UA } });
+    const body = Buffer.from(await up.arrayBuffer());
+    res.writeHead(up.status, { 'Content-Type': up.headers.get('content-type') || 'application/octet-stream' }).end(body);
+  } catch (e) {
+    res.writeHead(502, { 'Content-Type': 'text/plain' }).end('lampa mirror error: ' + e.message);
+  }
+}
+
 http.createServer(async (req, res) => {
   if (req.method === 'OPTIONS') return res.writeHead(204, cors).end();
+  if (req.url === '/lampa') return res.writeHead(302, { Location: '/lampa/' }).end();
+  if (req.url.startsWith('/lampa/')) return mirrorLampa(req, res);
   let target;
   try {
     target = parseTarget(req.url);

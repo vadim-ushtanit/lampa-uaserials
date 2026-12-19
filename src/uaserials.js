@@ -341,9 +341,11 @@
             if (object.movie.id) Lampa.Favorite.add('history', object.movie, 100);
             var series = !!extract.seasons.length;
             var first = toPlay(element, series ? element.title : select_title);
+            // Playlist entries must be separate objects from `first`: Lampa JSON-serializes the
+            // play data, and first.playlist containing first itself is a circular structure.
             var playlist = series ? items.map(function (elem) {
-              return elem === element ? first : toPlay(elem, elem.title);
-            }) : [first];
+              return toPlay(elem, elem.title);
+            }) : [toPlay(element, select_title)];
             if (playlist.length > 1) first.playlist = playlist;
             Lampa.Player.play(first);
             Lampa.Player.playlist(playlist);
