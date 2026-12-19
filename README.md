@@ -76,3 +76,8 @@ e.g. `http://192.168.1.100:8787/`). It forwards only to uaserials.com and tortug
 proxy you can try turning off "Stream video through proxy" so the TV plays streams directly.
 
 For browser testing the same script serves Lampa at `http://127.0.0.1:8787/lampa/`.
+
+On a Mac the proxy can run as a login service (launch agent `com.lampa-uaserials.proxy`), and
+`mac/build-app.sh` builds **Lampa UASerials Proxy.app** into `~/Applications`: a small control
+app showing whether the proxy is running and the URL to enter on the TV, with Start / Stop /
+Restart / Copy TV address / Open log.
