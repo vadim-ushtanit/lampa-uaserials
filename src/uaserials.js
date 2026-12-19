@@ -8,7 +8,7 @@
       var object = _object;
       var select_title = '';
       var page_title = '';
-      var extract = null;
+      var extract = null; // { seasons: [...], movies: [...] }
       var host = 'https://uaserials.com';
       var ref = host + '/';
       var user_agent = Utils.baseUserAgent();
@@ -175,9 +175,10 @@
         });
       }
 
-      // The title page holds <player-control data-tag1='{"ciphertext":..,"iv":..,"salt":..}'>,
-      // an AES (CryptoJS) blob decrypted by the site's player. Decoding it, and then the
-      // tortuga.tw PlayerJS "file" field, is the next milestone (see README "Status").
+      // The title page holds <player-control data-tag1='{"ciphertext","iv","salt"}' [data-tag2=...]>.
+      // Each tag is CryptoJS AES-CBC; key = PBKDF2-SHA512(passphrase, hex salt, 999 iterations, 256 bit).
+      // Decrypted: [{ tabName, url } | { tabName, seasons: [{ title, episodes: [{ title, sounds: [{ title, source: { url } }] }] }] }
+      //            | { tabName, episodes: [...] }]; every leaf url is a tortuga.tw player page.
       function parsePage(str) {
         var tags = [];
         var re = /data-tag\d+='(\{[^']*\})'/g;
@@ -189,20 +190,86 @@
           } catch (e) {}
         }
 
-        extract = decodePlayer(tags);
+        if (!tags.length) return component.empty('UASerials: плеєр не знайдено');
+        var pass = uaserials.passphrase();
+        if (!pass) return component.empty('UASerials: не задано ключ розшифрування (Налаштування → Онлайн → UASerials)');
+        var tabs = [];
 
-        if (extract && extract.length) {
+        try {
+          tags.forEach(function (tag) {
+            tabs = tabs.concat(JSON.parse(uaserials.decryptTag(pass, tag).replace(/\\/g, '')));
+          });
+        } catch (e) {
+          return component.empty('UASerials: не вдалося розшифрувати плеєр (ключ змінився?)');
+        }
+
+        extract = buildTree(tabs);
+
+        if (extract.seasons.length || extract.movies.length) {
           component.loading(false);
           filter();
           append(filtred());
-        } else {
-          component.empty('UASerials: ' + (tags.length ? 'знайдено «' + page_title + '», але відтворення ще в розробці' : 'плеєр не знайдено'));
-        }
+        } else component.emptyForQuery(select_title);
       }
 
-      // TODO(milestone 1): decrypt player-control tags -> [{ title, season, voice, file, subtitles }]
-      function decodePlayer(tags) {
-        return null;
+      // Normalizes the player tabs into { seasons: [{ title, episodes: [{ title, sounds: [{ title, url }] }] }], movies: [{ title, url }] }
+      function buildTree(tabs) {
+        var tree = {
+          seasons: [],
+          movies: []
+        };
+
+        function sounds(ep, tabName) {
+          var list = ep.sounds && ep.sounds.length ? ep.sounds : [{
+            title: tabName,
+            source: ep.source,
+            url: ep.url
+          }];
+          return list.map(function (s) {
+            return {
+              title: s.title || tabName || '',
+              url: s.source && s.source.url || s.url || ''
+            };
+          }).filter(function (s) {
+            return s.url;
+          });
+        }
+
+        function episodes(list, tabName) {
+          return (list || []).map(function (ep) {
+            return {
+              title: ep.title || '',
+              sounds: sounds(ep, tabName)
+            };
+          });
+        }
+
+        tabs.forEach(function (tab) {
+          if (!tab || tab.disabled || /Трейлер/i.test(tab.tabName || '')) return;
+          if (tab.seasons) tab.seasons.forEach(function (s) {
+            tree.seasons.push({
+              title: s.title || '',
+              episodes: episodes(s.episodes, tab.tabName)
+            });
+          });else if (tab.episodes) tree.seasons.push({
+            title: tab.tabName || '1',
+            episodes: episodes(tab.episodes, tab.tabName)
+          });else if (tab.url) tree.movies.push({
+            title: tab.tabName || select_title,
+            url: tab.url
+          });
+        });
+        return tree;
+      }
+
+      function voicesOf(season) {
+        var names = [];
+        (season && season.episodes || []).forEach(function (ep) {
+          ep.sounds.forEach(function (s) {
+            if (names.indexOf(s.title) === -1) names.push(s.title);
+          });
+        });
+        return names;
       }
 
       this.extendChoice = function (saved) {
@@ -222,6 +289,7 @@
 
       this.filter = function (type, a, b) {
         choice[a.stype] = b.index;
+        if (a.stype == 'season') choice.voice = 0;
         component.reset();
         filter();
         append(filtred());
@@ -235,30 +303,79 @@
 
       function filter() {
         filter_items = {
-          season: [],
+          season: extract ? extract.seasons.map(function (s) {
+            return s.title;
+          }) : [],
           voice: []
         };
+        if (choice.season >= filter_items.season.length) choice.season = 0;
+        filter_items.voice = extract ? voicesOf(extract.seasons[choice.season]) : [];
+        if (choice.voice >= filter_items.voice.length) choice.voice = 0;
         component.filter(filter_items, choice);
       }
 
       function filtred() {
-        return (extract || []).map(function (data) {
+        if (!extract) return [];
+
+        if (extract.seasons.length) {
+          var season = extract.seasons[choice.season];
+          var voice = voicesOf(season)[choice.voice];
+          return season.episodes.map(function (ep) {
+            var s = ep.sounds.filter(function (x) {
+              return x.title === voice;
+            })[0] || ep.sounds[0];
+            return s ? {
+              title: ep.title,
+              quality: '',
+              info: s.title ? ' / ' + s.title : '',
+              link: s.url
+            } : null;
+          }).filter(Boolean);
+        }
+
+        return extract.movies.map(function (mv) {
           return {
-            title: data.title || select_title,
-            quality: data.quality || '',
-            info: data.voice ? ' / ' + data.voice : '',
-            file: data.file,
-            subtitles: data.subtitles || false
+            title: mv.title,
+            quality: '',
+            info: '',
+            link: mv.url
           };
         });
       }
 
-      function getFile(element) {
-        return {
-          file: element.file,
-          quality: false,
-          subtitles: element.subtitles
-        };
+      // tortuga.tw player page -> { file, subtitles }. The page's PlayerJS config has
+      // file/subtitle strings in tortuga's own encoding: uaserials.decodeTortuga().
+      function getStream(element, onSuccess, onError) {
+        if (element.file) return onSuccess(element);
+        if (/\.m3u8|\.mp4/.test(element.link)) {
+          element.file = element.link;
+          return onSuccess(element);
+        }
+        request(component.fixLink(element.link, ref), function (str) {
+          var file = str.match(/\bfile\s*:\s*["']([^"']+)["']/);
+          var subs = str.match(/\bsubtitle\s*:\s*["']([^"']+)["']/);
+          element.file = file ? uaserials.decodeTortuga(file[1]) : '';
+          element.subtitles = subs ? parseSubtitles(uaserials.decodeTortuga(subs[1])) : false;
+          if (element.file) onSuccess(element);else onError();
+        }, onError);
+      }
+
+      // PlayerJS subtitle format: "[Label]url,[Label2]url2"
+      function parseSubtitles(str) {
+        if (!str) return false;
+        var list = str.split(',').map(function (part) {
+          var m = part.match(/^\[([^\]]*)\](.+)$/);
+          return m ? {
+            label: m[1],
+            url: m[2]
+          } : {
+            label: '',
+            url: part
+          };
+        }).filter(function (s) {
+          return /^https?:\/\//.test(s.url);
+        });
+        return list.length ? list : false;
       }
 
       function append(items) {
@@ -274,27 +391,46 @@
           if (viewed.indexOf(hash) !== -1) item.append('<div class="torrent-item__viewed">' + Lampa.Template.get('icon_star', {}, true) + '</div>');
           item.on('hover:enter', function () {
             if (object.movie.id) Lampa.Favorite.add('history', object.movie, 100);
-            var extra = getFile(element);
-            if (!extra.file) return Lampa.Noty.show(Lampa.Lang.translate('online_mod_nolink'));
-            var playlist = items.map(function (elem) {
-              var ex = getFile(elem);
-              return {
-                url: ex.file,
-                subtitles: ex.subtitles,
-                timeline: elem.timeline,
-                title: elem.title
+            component.loading(true);
+            getStream(element, function () {
+              component.loading(false);
+              var first = {
+                url: element.file,
+                subtitles: element.subtitles,
+                timeline: element.timeline,
+                title: items.length > 1 ? element.title : select_title
               };
-            });
-            var first = playlist[items.indexOf(element)];
-            if (playlist.length > 1) first.playlist = playlist;
-            Lampa.Player.play(first);
-            Lampa.Player.playlist(playlist);
+              var playlist = items.map(function (elem) {
+                if (elem === element) return first;
+                var cell = {
+                  url: function url(call) {
+                    getStream(elem, function () {
+                      cell.url = elem.file;
+                      cell.subtitles = elem.subtitles;
+                      call();
+                    }, function () {
+                      cell.url = '';
+                      call();
+                    });
+                  },
+                  timeline: elem.timeline,
+                  title: elem.title
+                };
+                return cell;
+              });
+              if (playlist.length > 1) first.playlist = playlist;
+              Lampa.Player.play(first);
+              Lampa.Player.playlist(playlist);
 
-            if (viewed.indexOf(hash) == -1) {
-              viewed.push(hash);
-              item.append('<div class="torrent-item__viewed">' + Lampa.Template.get('icon_star', {}, true) + '</div>');
-              Lampa.Storage.set('online_view', viewed);
-            }
+              if (viewed.indexOf(hash) == -1) {
+                viewed.push(hash);
+                item.append('<div class="torrent-item__viewed">' + Lampa.Template.get('icon_star', {}, true) + '</div>');
+                Lampa.Storage.set('online_view', viewed);
+              }
+            }, function () {
+              component.loading(false);
+              Lampa.Noty.show(Lampa.Lang.translate('online_mod_nolink'));
+            });
           });
           component.append(item);
           component.contextmenu({
@@ -303,13 +439,69 @@
             viewed: viewed,
             hash_file: hash,
             file: function file(call) {
-              call(getFile(element));
+              getStream(element, function () {
+                call({
+                  file: element.file,
+                  quality: false,
+                  subtitles: element.subtitles
+                });
+              }, function () {
+                call({
+                  file: ''
+                });
+              });
             }
           });
         });
         component.start(true);
       }
     }
+
+    // Passphrase for the player blobs. Empty until extracted; can be overridden in settings
+    // (online_mod_uaserials_key) if the site rotates it, without a new build.
+    uaserials.DEFAULT_KEY = '';
+
+    uaserials.passphrase = function () {
+      return (Lampa.Storage.get('online_mod_uaserials_key', '') || '') + '' || uaserials.DEFAULT_KEY;
+    };
+
+    uaserials.decryptTag = function (pass, tag) {
+      var C = UasCryptoJS;
+      var key = C.PBKDF2(pass, C.enc.Hex.parse(tag.salt), {
+        hasher: C.algo.SHA512,
+        keySize: 8,
+        iterations: 999
+      });
+      return C.AES.decrypt(tag.ciphertext, key, {
+        iv: C.enc.Hex.parse(tag.iv)
+      }).toString(C.enc.Utf8);
+    };
+
+    // tortuga.tw TortugaCore fields (file, poster, subtitle, ...): base64; byte 0 is a marker (0x52),
+    // then each byte i is XORed with (0x5f + 7 * i) & 255; the result is UTF-8. Plain URLs pass through.
+    uaserials.decodeTortuga = function (str) {
+      if (!str) return '';
+      if (/^https?:\/\//.test(str)) return str;
+      var bin;
+
+      try {
+        bin = atob(str.replace(/=+$/, '') + '===='.slice(0, (4 - str.replace(/=+$/, '').length % 4) % 4));
+      } catch (e) {
+        return '';
+      }
+
+      var out = '';
+
+      for (var i = 1; i < bin.length; i++) {
+        out += String.fromCharCode(bin.charCodeAt(i) ^ 0x5f + 7 * (i - 1) & 255);
+      }
+
+      try {
+        return decodeURIComponent(escape(out));
+      } catch (e) {
+        return out;
+      }
+    };
 
     uaserials.initSettings = function () {
       var balanser_name = 'UASerials';
@@ -361,6 +553,20 @@
         field: {
           name: 'Proxy URL',
           description: 'CORS proxy for uaserials.com (not needed in the Android app)'
+        }
+      });
+      Lampa.SettingsApi.addParam({
+        component: component_name,
+        param: {
+          name: 'online_mod_uaserials_key',
+          type: 'input',
+          values: '',
+          placeholder: '',
+          "default": ''
+        },
+        field: {
+          name: 'Player key',
+          description: 'Override only if the built-in key stops working'
         }
       });
     };

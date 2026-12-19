@@ -1,0 +1,12 @@
+{
+  "name": "lampa-uaserials",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test": "node --test test/"
+  },
+  "dependencies": {
+    "crypto-js": "4.2.0"
+  }
+}

@@ -38,11 +38,16 @@ node scripts/build.mjs path/to/online_mod.js # or use a local copy
 | Search on uaserials.com (original title, then localized) | done |
 | Matching to the Lampa card (title + year), "similar" list otherwise | done |
 | Title page fetch, player blob extraction | done |
-| Decrypt `player-control` blob (CryptoJS AES) | **todo** |
-| Decode tortuga.tw PlayerJS `file` → HLS + subtitles | **todo** |
-| Seasons / voices filters, episode playlist | todo (depends on the above) |
+| Decrypt `player-control` blob: PBKDF2-SHA512 (999) + AES-CBC, bundled crypto-js | done, tested |
+| Passphrase for that blob | **missing**: `uaserials.DEFAULT_KEY` is empty |
+| Seasons / voices filters, episode list, lazy playlist | done (untested against real data) |
+| Decode tortuga.tw `file` / `subtitle` (base64, XOR `0x5f + 7*i`) → HLS + VTT | done, tested |
 
-Until decoding lands, the source finds the title and then shows "playback in development".
+Stream links carry an IP subnet and an expiry, so the device that plays must be the one that
+fetched the tortuga page (fine on Android; a proxy's IP would get baked in). The HLS itself
+allows cross-origin playback and has no encryption.
+
+Tests: `npm test`.
 
 ## Network
 

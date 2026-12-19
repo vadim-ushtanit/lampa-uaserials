@@ -3,6 +3,7 @@
 // Without an argument it downloads upstream from GitHub.
 import { readFile, writeFile, mkdir, cp } from 'node:fs/promises';
 import { Script } from 'node:vm';
+import { bundleCrypto } from './crypto-bundle.mjs';
 
 const UPSTREAM_URL = 'https://raw.githubusercontent.com/nb557/plugins/main/online_mod.js';
 const root = new URL('..', import.meta.url);
@@ -35,7 +36,8 @@ const REGISTRY_ENTRY = `var Balancers = [{
     }, {`;
 
 const upstream = await loadUpstream(process.argv[2]);
-const module = await readFile(path('src/uaserials.js'), 'utf8');
+const crypto = await bundleCrypto(['pbkdf2', 'sha512', 'aes', 'enc-hex', 'enc-utf8']);
+const module = crypto + await readFile(path('src/uaserials.js'), 'utf8');
 const upstreamStamp = (upstream.split('\n', 1)[0] || '').replace(/^\/\/\s*/, '').trim();
 
 let out = upstream;
