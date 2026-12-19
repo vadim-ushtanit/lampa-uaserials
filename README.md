@@ -62,5 +62,17 @@ webOS and Tizen builds need a proxy: deploy upstream's `cloudflare_worker.js` to
 Cloudflare account, then in Lampa → Settings → Online → UASerials turn on the proxy and set
 its URL.
 
-For local testing in a browser there is `node scripts/dev-proxy.mjs 8787` (forwards only to
-uaserials.com and tortuga.tw); set the proxy URL to `http://127.0.0.1:8787/`.
+### Home proxy (recommended for TVs)
+
+Run the proxy on any always-on machine at home, so the TV and the proxy share one public IP
+and video never leaves your network:
+
+```bash
+node scripts/dev-proxy.mjs 8787 0.0.0.0
+```
+
+It prints the URL to enter on the TV (Lampa → Settings → Онлайн Мод → UASerials → Proxy URL,
+e.g. `http://192.168.1.100:8787/`). It forwards only to uaserials.com and tortuga.tw. With a home
+proxy you can try turning off "Stream video through proxy" so the TV plays streams directly.
+
+For browser testing the same script serves Lampa at `http://127.0.0.1:8787/lampa/`.

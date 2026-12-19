@@ -1,14 +1,18 @@
 // Local CORS proxy for testing the plugin in Lampa's web version (browser blocks uaserials.com
 // and tortuga.tw pages cross-origin). Understands the same URL format as upstream's
 // cloudflare_worker.js ("enc/<base64 prefix>/<rest>", "param/Name=value/").
-// Only forwards to uaserials.com and tortuga.tw. Listens on 127.0.0.1 only.
+// Only forwards to uaserials.com and tortuga.tw. Listens on 127.0.0.1 unless a host is given:
+// use 0.0.0.0 to serve other devices on your home network (e.g. a TV) as a home proxy.
 // It also mirrors Lampa's web build at /lampa/ (from yumata.github.io/lampa/), so Lampa and the
 // proxy share one origin; browsers that block public pages from calling localhost still work.
-// Usage: node scripts/dev-proxy.mjs [port]
-//   open http://127.0.0.1:<port>/lampa/ and set Proxy URL in Lampa to http://127.0.0.1:<port>/
+// Usage: node scripts/dev-proxy.mjs [port] [host]      (or PORT / HOST env vars)
+//   local test: open http://127.0.0.1:<port>/lampa/ and set Proxy URL to http://127.0.0.1:<port>/
+//   home proxy: node scripts/dev-proxy.mjs 8787 0.0.0.0, set Proxy URL on the TV to http://<this machine's LAN IP>:8787/
 import http from 'node:http';
+import os from 'node:os';
 
 const port = Number(process.argv[2] || process.env.PORT || 8787);
+const host = process.argv[3] || process.env.HOST || '127.0.0.1';
 const ALLOWED = /(^|\.)(uaserials\.com|tortuga\.tw)$/;
 const UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36';
 
@@ -72,4 +76,10 @@ http.createServer(async (req, res) => {
     console.log('ERR', target.url.href.slice(0, 120), e.message);
     res.writeHead(502, { ...cors, 'Content-Type': 'text/plain' }).end('upstream error: ' + e.message);
   }
-}).listen(port, '127.0.0.1', () => console.log(`dev proxy on http://127.0.0.1:${port}/`));
+}).listen(port, host, () => {
+  const addrs = host === '0.0.0.0'
+    ? Object.values(os.networkInterfaces()).flat().filter((a) => a && a.family === 'IPv4' && !a.internal).map((a) => a.address)
+    : [host];
+  console.log(`proxy listening on ${host}:${port}`);
+  for (const a of addrs) console.log(`  Proxy URL for Lampa: http://${a}:${port}/`);
+});

@@ -321,8 +321,11 @@
       // With the proxy enabled, route streams through it too: it sends no Origin, and it is
       // the same IP that fetched the tortuga page (links are bound to that IP's subnet).
       // Relative playlist/segment paths resolve under the proxied URL, so no rewriting needed.
+      // With a home proxy (same public IP as the TV) and a native player, streams can go direct:
+      // setting online_mod_uaserials_proxy_stream = false.
       function streamUrl(url) {
-        return prox && url ? component.proxyLink(url, prox) : url;
+        var viaProxy = Lampa.Storage.field('online_mod_uaserials_proxy_stream') !== false;
+        return prox && viaProxy && url ? component.proxyLink(url, prox) : url;
       }
 
       function toPlay(element, title) {
@@ -577,6 +580,18 @@
         field: {
           name: 'Proxy URL',
           description: 'CORS proxy for uaserials.com (not needed in the Android app)'
+        }
+      });
+      Lampa.SettingsApi.addParam({
+        component: component_name,
+        param: {
+          name: 'online_mod_uaserials_proxy_stream',
+          type: 'trigger',
+          "default": true
+        },
+        field: {
+          name: 'Stream video through proxy',
+          description: 'Needed for browsers and remote proxies. With a home proxy you can turn it off to play direct'
         }
       });
       Lampa.SettingsApi.addParam({
