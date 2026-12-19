@@ -7,9 +7,11 @@
 // proxy share one origin; browsers that block public pages from calling localhost still work.
 // Usage: node scripts/dev-proxy.mjs [port] [host]      (or PORT / HOST env vars)
 //   local test: open http://127.0.0.1:<port>/lampa/ and set Proxy URL to http://127.0.0.1:<port>/
+//   unpublished build: after `node scripts/build.mjs`, install http://127.0.0.1:<port>/dist/online_mod.js
 //   home proxy: node scripts/dev-proxy.mjs 8787 0.0.0.0, set Proxy URL on the TV to http://<this machine's LAN IP>:8787/
 import http from 'node:http';
 import os from 'node:os';
+import { readFile } from 'node:fs/promises';
 
 const port = Number(process.argv[2] || process.env.PORT || 8787);
 const host = process.argv[3] || process.env.HOST || '127.0.0.1';
@@ -59,6 +61,12 @@ http.createServer(async (req, res) => {
   if (req.method === 'OPTIONS') return res.writeHead(204, cors).end();
   if (req.url === '/lampa') return res.writeHead(302, { Location: '/lampa/' }).end();
   if (req.url.startsWith('/lampa/')) return mirrorLampa(req, res);
+  if (req.url.split('?')[0] === '/dist/online_mod.js') {
+    // The local build, when this runs from the repo (the home proxy copy has no dist/ next to it).
+    return readFile(new URL('../dist/online_mod.js', import.meta.url))
+      .then((body) => res.writeHead(200, { ...cors, 'Content-Type': 'application/javascript; charset=utf-8', 'Cache-Control': 'no-store' }).end(body))
+      .catch(() => res.writeHead(404, cors).end());
+  }
   let target;
   try {
     target = parseTarget(req.url);

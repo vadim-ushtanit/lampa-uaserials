@@ -34,7 +34,7 @@ for (const q of process.argv.slice(2).length ? process.argv.slice(2) : ['Squid G
     } catch (e) {
       throw new Error('decrypt failed: passphrase rotated? (' + e.message + ')');
     }
-    const player = tabs.find((t) => t.url && !/Трейлер/i.test(t.tabName || ''));
+    const player = u.playerTabs(tabs)[0];
     if (!player) throw new Error('no player tab in ' + JSON.stringify(tabs));
     const res = u.parseTortugaPage(await get(player.url), '');
     const first = res.seasons.length ? res.seasons[0].episodes[0].sounds[0] : res.movies[0];

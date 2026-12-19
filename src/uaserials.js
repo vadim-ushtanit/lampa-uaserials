@@ -25,14 +25,7 @@
 
       // uaserials.com sends no CORS headers, so outside the Android app
       // requests must go through a proxy (e.g. your own deploy of upstream cloudflare_worker.js).
-      function getProxy() {
-        if (Lampa.Storage.field('online_mod_proxy_uaserials') !== true) return '';
-        var url = (Lampa.Storage.get('online_mod_uaserials_proxy_url', '') || '') + '';
-        if (url && url.charAt(url.length - 1) !== '/') url += '/';
-        return url;
-      }
-
-      var prox = getProxy();
+      var prox = uaserials.proxyUrl();
 
       function request(url, onSuccess, onError) {
         network.clear();
@@ -81,6 +74,12 @@
         object = _object;
         select_title = object.search || object.movie.title;
         if (this.wait_similars && data && data[0].is_similars) return getPage(data[0]);
+        // Opened from the UASerials catalogue: play that exact page, no search needed.
+        var direct = !object.clarification && uaserials.directLink(object.movie);
+        if (direct) return getPage({
+          link: direct,
+          title: object.movie.title || object.movie.name
+        });
         var search_date = object.search_date || !object.clarification && (object.movie.release_date || object.movie.first_air_date || object.movie.last_air_date) || '0000';
         var search_year = parseInt((search_date + '').slice(0, 4));
         var orig_titles = [];
@@ -200,9 +199,7 @@
           return component.empty('UASerials: не вдалося розшифрувати плеєр (ключ змінився?)');
         }
 
-        var players = tabs.filter(function (t) {
-          return t && t.url && !t.disabled && !/Трейлер/i.test(t.tabName || '');
-        });
+        var players = uaserials.playerTabs(tabs);
         if (!players.length) return component.emptyForQuery(select_title);
         extract = {
           seasons: [],
@@ -394,6 +391,15 @@
 
     // Passphrase for the player blobs (the site's `dd`). Can be overridden in settings
     // (online_mod_uaserials_key) if the site rotates it, without a new build.
+    // uaserials.com sends no CORS headers, so outside the Android app
+    // requests must go through a proxy (e.g. your own deploy of upstream cloudflare_worker.js).
+    uaserials.proxyUrl = function () {
+      if (Lampa.Storage.field('online_mod_proxy_uaserials') !== true) return '';
+      var url = (Lampa.Storage.get('online_mod_uaserials_proxy_url', '') || '') + '';
+      if (url && url.charAt(url.length - 1) !== '/') url += '/';
+      return url;
+    };
+
     uaserials.DEFAULT_KEY = '297796CCB81D255125';
 
     uaserials.passphrase = function () {
@@ -410,6 +416,26 @@
       return C.AES.decrypt(tag.ciphertext, key, {
         iv: C.enc.Hex.parse(tag.iv)
       }).toString(C.enc.Utf8);
+    };
+
+    // Decrypted tabs -> tortuga pages to load. A tab is either { tabName, url } or, for films with
+    // several tracks, { tabName, episodes: [{ title: '1+1', url }, { title: 'Дубляж', url }] }.
+    uaserials.playerTabs = function (tabs) {
+      var players = [];
+      (tabs || []).forEach(function (t) {
+        if (!t || t.disabled || /Трейлер/i.test(t.tabName || '')) return;
+        if (t.url) players.push({
+          tabName: t.tabName || '',
+          url: t.url
+        });
+        (t.episodes || []).forEach(function (ep) {
+          if (ep && ep.url) players.push({
+            tabName: ep.title || t.tabName || '',
+            url: ep.url
+          });
+        });
+      });
+      return players;
     };
 
     // tortuga.tw TortugaCore fields (file, poster, subtitle, ...): base64; byte 0 is a marker m,
@@ -592,6 +618,30 @@
         field: {
           name: 'Stream video through proxy',
           description: 'Needed for browsers and remote proxies. With a home proxy you can turn it off to play direct'
+        }
+      });
+      Lampa.SettingsApi.addParam({
+        component: component_name,
+        param: {
+          name: 'online_mod_uaserials_catalog',
+          type: 'trigger',
+          "default": true
+        },
+        field: {
+          name: 'Catalogue in the menu',
+          description: 'Adds UASerials to the side menu (takes effect after restarting Lampa)'
+        }
+      });
+      Lampa.SettingsApi.addParam({
+        component: component_name,
+        param: {
+          name: 'online_mod_uaserials_catalog_tmdb',
+          type: 'trigger',
+          "default": true
+        },
+        field: {
+          name: 'Open catalogue titles as TMDB cards',
+          description: 'Full Lampa card with all sources. Off: a simple card from uaserials only'
         }
       });
       Lampa.SettingsApi.addParam({

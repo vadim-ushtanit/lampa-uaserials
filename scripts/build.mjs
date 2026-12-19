@@ -37,7 +37,7 @@ const REGISTRY_ENTRY = `var Balancers = [{
 
 const upstream = await loadUpstream(process.argv[2]);
 const crypto = await bundleCrypto(['pbkdf2', 'sha512', 'aes', 'enc-hex', 'enc-utf8']);
-const module = crypto + await readFile(path('src/uaserials.js'), 'utf8');
+const module = crypto + await readFile(path('src/uaserials.js'), 'utf8') + await readFile(path('src/catalog.js'), 'utf8');
 const upstreamStamp = (upstream.split('\n', 1)[0] || '').replace(/^\/\/\s*/, '').trim();
 
 let out = upstream;
@@ -45,7 +45,13 @@ let out = upstream;
 out = replaceOnce(out, '    var Balancers = [{', module + '    var Balancers = [{', 'Balancers registry');
 // 2. Register it first in the list, so it shows at the top of the source picker.
 out = replaceOnce(out, 'var Balancers = [{', REGISTRY_ENTRY, 'Balancers registry entry');
-// 3. Mark the version so it's clear in Lampa which build is installed.
+// 3. Start the catalogue (menu entry + Lampa.Api.sources.uaserials) with the plugin.
+out = out.replace(/(\n {6}initMain\(\);)(\r?\n)/, (m, call, nl) => {
+  if (out.match(/\n {6}initMain\(\);\r?\n/g).length !== 1) throw new Error('patch point "initMain call" not found exactly once; update scripts/build.mjs');
+  return call + nl + '      uaserials.initCatalog();' + nl;
+});
+if (!out.includes('uaserials.initCatalog();')) throw new Error('patch point "initMain call" not found; update scripts/build.mjs');
+// 4. Mark the version so it's clear in Lampa which build is installed.
 out = out.replace(/var mod_version = '([^']+)';/, (_, v) => `var mod_version = '${v}+ua';`);
 out = `// online_mod + UASerials | upstream: ${upstreamStamp} | built: ${new Date().toISOString()}\n` + out;
 

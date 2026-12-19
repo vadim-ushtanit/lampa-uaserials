@@ -6,7 +6,7 @@ import { readFile } from 'node:fs/promises';
 
 async function loadStatics() {
   const src = await readFile(new URL('../src/uaserials.js', import.meta.url), 'utf8');
-  const a = src.indexOf('    // tortuga.tw TortugaCore fields');
+  const a = src.indexOf('    // Decrypted tabs -> tortuga pages to load.');
   const b = src.indexOf('    uaserials.initSettings');
   return new Function('atob', 'escape', 'function uaserials() {}\n' + src.slice(a, b) + '\nreturn uaserials;')(atob, escape);
 }
@@ -62,4 +62,17 @@ test('parses a film vod page with separate subtitle field', async () => {
   const html = `new TortugaCore({ file: "${encodeLikeTortuga('https://c.test/film/index.m3u8')}", subtitle: "${encodeLikeTortuga('[Українські]https://t.test/f_ua.vtt')}" });`;
   const res = u.parseTortugaPage(html, '');
   assert.deepEqual(res.movies, [{ title: '', url: 'https://c.test/film/index.m3u8', subtitles: [{ label: 'Українські', url: 'https://t.test/f_ua.vtt' }] }]);
+});
+
+test('playerTabs: single url, multi-track films, trailer skipped', async () => {
+  const u = await loadStatics();
+  assert.deepEqual(u.playerTabs([
+    { tabName: 'Плеєр', autoswitch: false, episodes: [{ title: '1+1', url: 'https://tortuga.tw/vod/5775' }, { title: 'Дубляж', url: 'https://tortuga.tw/vod/133066' }] },
+    { tabName: 'Трейлер', url: 'https://tortuga.tw/vod/5774' },
+  ]), [
+    { tabName: '1+1', url: 'https://tortuga.tw/vod/5775' },
+    { tabName: 'Дубляж', url: 'https://tortuga.tw/vod/133066' },
+  ]);
+  assert.deepEqual(u.playerTabs([{ tabName: 'Плеєр', url: 'https://tortuga.tw/embed/159' }, null, { tabName: 'X', disabled: true, url: 'u' }]),
+    [{ tabName: 'Плеєр', url: 'https://tortuga.tw/embed/159' }]);
 });

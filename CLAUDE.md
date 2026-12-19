@@ -9,12 +9,13 @@ source (uaserials.com, Ukrainian dubs). Published at
 | Path | What |
 |---|---|
 | `src/uaserials.js` | The UASerials source module. **ES5 only** (old TV browsers): no arrow functions, `let`/`const`, template strings, classes. |
-| `scripts/build.mjs` | Downloads upstream `online_mod.js` (or takes a local path), inlines crypto-js + `src/uaserials.js` before `var Balancers = [{`, registers `uaserials` first, adds `+ua` to `mod_version`, syntax-checks, writes `dist/`. Fails loudly if the patch points move. |
+| `src/catalog.js` | Catalogue: `Lampa.Api.sources.uaserials` (`category` = rows per section, `list` = paged section, `full` = open a card) + "UASerials" menu item. Appended after `src/uaserials.js`; started by a build patch right after upstream's `initMain();`. ES5. |
+| `scripts/build.mjs` | Downloads upstream `online_mod.js` (or takes a local path), inlines crypto-js + `src/uaserials.js` + `src/catalog.js` before `var Balancers = [{`, registers `uaserials` first, adds `+ua` to `mod_version`, syntax-checks, writes `dist/`. Fails loudly if the patch points move. |
 | `scripts/crypto-bundle.mjs` | Bundles only the needed crypto-js 4.2.0 modules (MIT) into an ES5 closure exposed as `UasCryptoJS`. |
 | `scripts/dev-proxy.mjs` | CORS proxy (upstream worker URL format `enc/<b64 prefix>/<rest>`, `param/Name=v/`), allowlist uaserials.com + tortuga.tw, also mirrors Lampa at `/lampa/`. Args: `[port] [host]`. |
 | `mac/` | AppleScript control app for the Mac home-proxy service + `build-app.sh`. |
 | `site/index.html` | GitHub Pages landing page. |
-| `test/*.test.mjs` | `npm test` (node:test). Pure decoders are loaded by slicing `src/uaserials.js` between marker comments, so keep those comments (`// tortuga.tw TortugaCore fields`, `uaserials.initSettings`, `// Passphrase for the player blobs`) intact. |
+| `test/*.test.mjs` | `npm test` (node:test). Pure decoders are loaded by slicing `src/uaserials.js` between marker comments, so keep those comments (`// Decrypted tabs -> tortuga pages to load.`, `uaserials.initSettings`, `// Passphrase for the player blobs`, and in catalog.js `uaserials.SECTIONS =` / `// TMDB card -> uaserials page`) intact. |
 
 Upstream code is **not** stored here (upstream repo has no license). CI fetches it on every
 build. For local builds keep a copy outside the repo, e.g. `git clone --depth 1 https://github.com/nb557/plugins ../plugins-ref`
@@ -44,11 +45,30 @@ CI (`.github/workflows/pages.yml`): on push to `main`, every 6 h, and manually. 
    `online_mod_uaserials_key`). It's assembled in the obfuscated `/templates/common/js/05d19326.min.js`
    (inside `if (control && control.dataset.tag1…)`). If decryption starts failing, the key rotated.
 3. Decrypted: `[{tabName:'Плеєр', url:'https://tortuga.tw/embed/ID'|'…/vod/ID'}, {tabName:'Трейлер', …}]`. Trailer is skipped.
+   Films with several tracks have `{tabName:'Плеєр', episodes:[{title:'1+1', url:'…/vod/5775'}, {title:'Дубляж', url}]}`
+   instead of `url`: each entry is its own tortuga page, shown as a voice (`uaserials.playerTabs`).
 4. tortuga page: `new TortugaCore({ file: "…", subtitle: "…", … })`. Field encoding: base64;
    byte 0 = marker m (varies per page); byte i ⊕ `(m + 13 + 7·(i−1)) & 255`; UTF-8.
    - Series (`embed/`): `file` = JSON `[{title:'Сезон 1', folder:[{title:'Серія 1', file:'{Voice}url(subtitle:[Label]url);{Voice2}url(subtitle:)'}]}]`.
    - Film (`vod/`): `file` = one HLS URL, `subtitle` = `[Label]url`.
 5. Streams: `calypso.tortuga.tw/…/index.m3u8`, HLS, no encryption, **max 1080p** (no 2K/4K on the site).
+
+## Catalogue (verified 2026-12-19)
+
+- Sections `/series/ /films/ /cartoons/ /fcartoon/ /anime/`, paged `/<section>/page/N/`, 18 cards per page:
+  `<div class="short-item">` → `a.short-img[href]`, `img[data-src]` (poster `/posters/<id>.jpg`),
+  `.th-title`, `.th-title-oname`, optional `.short-label` ("1-3 сезон", "міні-серіал" → series; anime mixes both).
+  Pager: `<div class="navigation">`, last number = total pages. No year on list cards.
+- Title page has JSON-LD (`TVSeries`/`Movie`: name, alternateName, datePublished, genre, countryOfOrigin,
+  description, image) and an `imdb.com/title/tt…` link.
+- Opening a catalogue card (`full`): IMDb id → `Lampa.Api.sources.tmdb.get('find/tt…?external_source=imdb_id')`
+  → `Lampa.Activity.replace` with the TMDB card, and `uaserials.remember()` stores `movie_<id>`/`tv_<id>` → page
+  in `online_mod_uaserials_direct`, so the UASerials source plays that page without searching (`directLink`).
+  No IMDb/TMDB match (or setting `online_mod_uaserials_catalog_tmdb` off) → a card built from the page.
+  That fallback card must have `genres`, `production_companies` and `production_countries` arrays and a
+  `title` even for series, or Lampa's card screen throws and spins forever.
+- Card ids are `uas<site id>`; Lampa decides tv/movie by `original_name`.
+- Settings: `online_mod_uaserials_catalog` (menu item, default on), `online_mod_uaserials_catalog_tmdb` (default on).
 
 ## CDN gotchas (cost hours to find)
 
@@ -67,10 +87,13 @@ CI (`.github/workflows/pages.yml`): on push to `main`, every 6 h, and manually. 
 
 The browser pane blocks a public page (yumata.github.io) from calling localhost, so test on one
 origin: run the dev proxy and open `http://127.0.0.1:<port>/lampa/`, install the plugin URL
-(Lampa shows a third-party plugin disclaimer: accepting it needs the user's OK), then
+(the local build is served at `http://127.0.0.1:<port>/dist/online_mod.js`, no-store, so a reload picks up
+a rebuild; Lampa shows a third-party plugin disclaimer: accepting it needs the user's OK), then
 Settings → Онлайн Мод → UASerials: proxy on, Proxy URL `http://127.0.0.1:<port>/`.
 Lampa deep links (`?card=…`) don't open cards; use search (`form_input` on the textbox, then Enter).
-Clicking list rows doesn't trigger play; press Enter on the focused row.
+Clicking list rows doesn't trigger play; press Enter on the focused row. Clicks on cards in a
+`category_full` grid don't open them either: use arrow keys + Enter. The catalogue screen takes a few
+seconds (5 section pages); don't mistake the empty background for a failure.
 Check playback via `document.querySelector('video')` (`currentTime` advancing, `videoWidth`).
 
 `.claude/launch.json` starts the repo's dev proxy on **8788**, because **8787 is taken by the
@@ -85,6 +108,6 @@ user's home proxy service** (below).
   (a **copy** of `scripts/dev-proxy.mjs`: re-copy it there and restart after changing the proxy),
   log `~/Library/Logs/lampa-uaserials-proxy.log`. TV Proxy URL `http://192.168.1.100:8787/` (DHCP, may change).
   Control app: `~/Applications/Lampa UASerials Proxy.app` (rebuild with `mac/build-app.sh`).
-- Open questions the user hasn't answered: browsing the uaserials catalogue inside Lampa
-  (sections /series/, /films/, /cartoons/, /fcartoon/, /anime/), UI language for new strings.
+- New UI strings so far are English in settings and the site's own Ukrainian section names; the user
+  hasn't said which UI language they want.
 - Content is very likely unlicensed (e.g. Netflix shows); the user knows; personal use.
