@@ -176,9 +176,8 @@
       }
 
       // The title page holds <player-control data-tag1='{"ciphertext","iv","salt"}' [data-tag2=...]>.
-      // Each tag is CryptoJS AES-CBC; key = PBKDF2-SHA512(passphrase, hex salt, 999 iterations, 256 bit).
-      // Decrypted: [{ tabName, url } | { tabName, seasons: [{ title, episodes: [{ title, sounds: [{ title, source: { url } }] }] }] }
-      //            | { tabName, episodes: [...] }]; every leaf url is a tortuga.tw player page.
+      // Decrypted: [{ tabName: 'Плеєр', url: 'https://tortuga.tw/embed/159' }, { tabName: 'Трейлер', url: ... }].
+      // The tortuga page then carries the actual playlist (see uaserials.parseTortugaPage).
       function parsePage(str) {
         var tags = [];
         var re = /data-tag\d+='(\{[^']*\})'/g;
@@ -191,75 +190,47 @@
         }
 
         if (!tags.length) return component.empty('UASerials: плеєр не знайдено');
-        var pass = uaserials.passphrase();
-        if (!pass) return component.empty('UASerials: не задано ключ розшифрування (Налаштування → Онлайн → UASerials)');
         var tabs = [];
 
         try {
           tags.forEach(function (tag) {
-            tabs = tabs.concat(JSON.parse(uaserials.decryptTag(pass, tag).replace(/\\/g, '')));
+            tabs = tabs.concat(JSON.parse(uaserials.decryptTag(uaserials.passphrase(), tag).replace(/\\/g, '')));
           });
         } catch (e) {
           return component.empty('UASerials: не вдалося розшифрувати плеєр (ключ змінився?)');
         }
 
-        extract = buildTree(tabs);
-
-        if (extract.seasons.length || extract.movies.length) {
-          component.loading(false);
-          filter();
-          append(filtred());
-        } else component.emptyForQuery(select_title);
-      }
-
-      // Normalizes the player tabs into { seasons: [{ title, episodes: [{ title, sounds: [{ title, url }] }] }], movies: [{ title, url }] }
-      function buildTree(tabs) {
-        var tree = {
+        var players = tabs.filter(function (t) {
+          return t && t.url && !t.disabled && !/Трейлер/i.test(t.tabName || '');
+        });
+        if (!players.length) return component.emptyForQuery(select_title);
+        extract = {
           seasons: [],
           movies: []
         };
 
-        function sounds(ep, tabName) {
-          var list = ep.sounds && ep.sounds.length ? ep.sounds : [{
-            title: tabName,
-            source: ep.source,
-            url: ep.url
-          }];
-          return list.map(function (s) {
-            return {
-              title: s.title || tabName || '',
-              url: s.source && s.source.url || s.url || ''
-            };
-          }).filter(function (s) {
-            return s.url;
-          });
-        }
+        var next = function next(i) {
+          if (i >= players.length) {
+            if (extract.seasons.length || extract.movies.length) {
+              component.loading(false);
+              filter();
+              append(filtred());
+            } else component.emptyForQuery(select_title);
 
-        function episodes(list, tabName) {
-          return (list || []).map(function (ep) {
-            return {
-              title: ep.title || '',
-              sounds: sounds(ep, tabName)
-            };
-          });
-        }
+            return;
+          }
 
-        tabs.forEach(function (tab) {
-          if (!tab || tab.disabled || /Трейлер/i.test(tab.tabName || '')) return;
-          if (tab.seasons) tab.seasons.forEach(function (s) {
-            tree.seasons.push({
-              title: s.title || '',
-              episodes: episodes(s.episodes, tab.tabName)
-            });
-          });else if (tab.episodes) tree.seasons.push({
-            title: tab.tabName || '1',
-            episodes: episodes(tab.episodes, tab.tabName)
-          });else if (tab.url) tree.movies.push({
-            title: tab.tabName || select_title,
-            url: tab.url
+          request(component.fixLink(players[i].url, ref), function (html) {
+            var res = uaserials.parseTortugaPage(html, players.length > 1 ? players[i].tabName : '');
+            extract.seasons = extract.seasons.concat(res.seasons);
+            extract.movies = extract.movies.concat(res.movies);
+            next(i + 1);
+          }, function () {
+            next(i + 1);
           });
-        });
-        return tree;
+        };
+
+        next(0);
       }
 
       function voicesOf(season) {
@@ -324,58 +295,34 @@
             var s = ep.sounds.filter(function (x) {
               return x.title === voice;
             })[0] || ep.sounds[0];
-            return s ? {
+            return {
               title: ep.title,
               quality: '',
               info: s.title ? ' / ' + s.title : '',
-              link: s.url
-            } : null;
-          }).filter(Boolean);
+              file: s.url,
+              subtitles: s.subtitles
+            };
+          });
         }
 
         return extract.movies.map(function (mv) {
           return {
-            title: mv.title,
+            title: mv.title || select_title,
             quality: '',
             info: '',
-            link: mv.url
+            file: mv.url,
+            subtitles: mv.subtitles
           };
         });
       }
 
-      // tortuga.tw player page -> { file, subtitles }. The page's PlayerJS config has
-      // file/subtitle strings in tortuga's own encoding: uaserials.decodeTortuga().
-      function getStream(element, onSuccess, onError) {
-        if (element.file) return onSuccess(element);
-        if (/\.m3u8|\.mp4/.test(element.link)) {
-          element.file = element.link;
-          return onSuccess(element);
-        }
-        request(component.fixLink(element.link, ref), function (str) {
-          var file = str.match(/\bfile\s*:\s*["']([^"']+)["']/);
-          var subs = str.match(/\bsubtitle\s*:\s*["']([^"']+)["']/);
-          element.file = file ? uaserials.decodeTortuga(file[1]) : '';
-          element.subtitles = subs ? parseSubtitles(uaserials.decodeTortuga(subs[1])) : false;
-          if (element.file) onSuccess(element);else onError();
-        }, onError);
-      }
-
-      // PlayerJS subtitle format: "[Label]url,[Label2]url2"
-      function parseSubtitles(str) {
-        if (!str) return false;
-        var list = str.split(',').map(function (part) {
-          var m = part.match(/^\[([^\]]*)\](.+)$/);
-          return m ? {
-            label: m[1],
-            url: m[2]
-          } : {
-            label: '',
-            url: part
-          };
-        }).filter(function (s) {
-          return /^https?:\/\//.test(s.url);
-        });
-        return list.length ? list : false;
+      function toPlay(element, title) {
+        return {
+          url: element.file,
+          subtitles: element.subtitles,
+          timeline: element.timeline,
+          title: title
+        };
       }
 
       function append(items) {
@@ -390,47 +337,22 @@
           if (Lampa.Timeline.details) item.find('.online__quality').append(Lampa.Timeline.details(view, ' / '));
           if (viewed.indexOf(hash) !== -1) item.append('<div class="torrent-item__viewed">' + Lampa.Template.get('icon_star', {}, true) + '</div>');
           item.on('hover:enter', function () {
+            if (!element.file) return Lampa.Noty.show(Lampa.Lang.translate('online_mod_nolink'));
             if (object.movie.id) Lampa.Favorite.add('history', object.movie, 100);
-            component.loading(true);
-            getStream(element, function () {
-              component.loading(false);
-              var first = {
-                url: element.file,
-                subtitles: element.subtitles,
-                timeline: element.timeline,
-                title: items.length > 1 ? element.title : select_title
-              };
-              var playlist = items.map(function (elem) {
-                if (elem === element) return first;
-                var cell = {
-                  url: function url(call) {
-                    getStream(elem, function () {
-                      cell.url = elem.file;
-                      cell.subtitles = elem.subtitles;
-                      call();
-                    }, function () {
-                      cell.url = '';
-                      call();
-                    });
-                  },
-                  timeline: elem.timeline,
-                  title: elem.title
-                };
-                return cell;
-              });
-              if (playlist.length > 1) first.playlist = playlist;
-              Lampa.Player.play(first);
-              Lampa.Player.playlist(playlist);
+            var series = !!extract.seasons.length;
+            var first = toPlay(element, series ? element.title : select_title);
+            var playlist = series ? items.map(function (elem) {
+              return elem === element ? first : toPlay(elem, elem.title);
+            }) : [first];
+            if (playlist.length > 1) first.playlist = playlist;
+            Lampa.Player.play(first);
+            Lampa.Player.playlist(playlist);
 
-              if (viewed.indexOf(hash) == -1) {
-                viewed.push(hash);
-                item.append('<div class="torrent-item__viewed">' + Lampa.Template.get('icon_star', {}, true) + '</div>');
-                Lampa.Storage.set('online_view', viewed);
-              }
-            }, function () {
-              component.loading(false);
-              Lampa.Noty.show(Lampa.Lang.translate('online_mod_nolink'));
-            });
+            if (viewed.indexOf(hash) == -1) {
+              viewed.push(hash);
+              item.append('<div class="torrent-item__viewed">' + Lampa.Template.get('icon_star', {}, true) + '</div>');
+              Lampa.Storage.set('online_view', viewed);
+            }
           });
           component.append(item);
           component.contextmenu({
@@ -439,16 +361,10 @@
             viewed: viewed,
             hash_file: hash,
             file: function file(call) {
-              getStream(element, function () {
-                call({
-                  file: element.file,
-                  quality: false,
-                  subtitles: element.subtitles
-                });
-              }, function () {
-                call({
-                  file: ''
-                });
+              call({
+                file: element.file,
+                quality: false,
+                subtitles: element.subtitles
               });
             }
           });
@@ -457,9 +373,9 @@
       }
     }
 
-    // Passphrase for the player blobs. Empty until extracted; can be overridden in settings
+    // Passphrase for the player blobs (the site's `dd`). Can be overridden in settings
     // (online_mod_uaserials_key) if the site rotates it, without a new build.
-    uaserials.DEFAULT_KEY = '';
+    uaserials.DEFAULT_KEY = '297796CCB81D255125';
 
     uaserials.passphrase = function () {
       return (Lampa.Storage.get('online_mod_uaserials_key', '') || '') + '' || uaserials.DEFAULT_KEY;
@@ -477,23 +393,26 @@
       }).toString(C.enc.Utf8);
     };
 
-    // tortuga.tw TortugaCore fields (file, poster, subtitle, ...): base64; byte 0 is a marker (0x52),
-    // then each byte i is XORed with (0x5f + 7 * i) & 255; the result is UTF-8. Plain URLs pass through.
+    // tortuga.tw TortugaCore fields (file, poster, subtitle, ...): base64; byte 0 is a marker m,
+    // then each byte i is XORed with (m + 13 + 7 * i) & 255; the result is UTF-8. Plain URLs pass through.
     uaserials.decodeTortuga = function (str) {
       if (!str) return '';
       if (/^https?:\/\//.test(str)) return str;
       var bin;
+      var b64 = str.replace(/=+$/, '');
 
       try {
-        bin = atob(str.replace(/=+$/, '') + '===='.slice(0, (4 - str.replace(/=+$/, '').length % 4) % 4));
+        bin = atob(b64 + '===='.slice(0, (4 - b64.length % 4) % 4));
       } catch (e) {
         return '';
       }
 
+      if (!bin.length) return '';
+      var k0 = bin.charCodeAt(0) + 13;
       var out = '';
 
       for (var i = 1; i < bin.length; i++) {
-        out += String.fromCharCode(bin.charCodeAt(i) ^ 0x5f + 7 * (i - 1) & 255);
+        out += String.fromCharCode(bin.charCodeAt(i) ^ k0 + 7 * (i - 1) & 255);
       }
 
       try {
@@ -501,6 +420,95 @@
       } catch (e) {
         return out;
       }
+    };
+
+    // PlayerJS subtitle list: "[Label]url,[Label2]url2" -> [{ label, url }] or false
+    uaserials.parseSubtitles = function (str) {
+      if (!str) return false;
+      var list = str.split(',').map(function (part) {
+        var m = part.match(/^\s*\[([^\]]*)\](.+)$/);
+        return m ? {
+          label: m[1],
+          url: m[2].trim()
+        } : {
+          label: '',
+          url: part.trim()
+        };
+      }).filter(function (s) {
+        return /^https?:\/\//.test(s.url);
+      });
+      return list.length ? list : false;
+    };
+
+    // PlayerJS voices: "{Voice}url(subtitle:[Label]url);{Voice2}url2(subtitle:)" or a bare url.
+    // -> [{ title, url, subtitles }]
+    uaserials.parseVoices = function (str, fallbackTitle, fallbackSubs) {
+      if (!str) return [];
+
+      if (str.charAt(0) !== '{') {
+        return [{
+          title: fallbackTitle || '',
+          url: str.trim(),
+          subtitles: uaserials.parseSubtitles(fallbackSubs)
+        }];
+      }
+
+      return str.split(';').map(function (part) {
+        var m = part.match(/^\s*\{([^}]*)\}(.*?)(?:\(subtitle:(.*)\))?\s*$/);
+        return m ? {
+          title: m[1],
+          url: m[2].trim(),
+          subtitles: uaserials.parseSubtitles(m[3])
+        } : null;
+      }).filter(function (v) {
+        return v && /^https?:\/\//.test(v.url);
+      });
+    };
+
+    // tortuga.tw page (embed/ID for series, vod/ID for films) -> { seasons, movies }
+    //   series: file = JSON [{ title: 'Сезон 1', folder: [{ title: 'Серія 1', file: '{Voice}url(subtitle:..);..' }] }]
+    //   film:   file = url (or voices string), subtitle = "[Label]url"
+    uaserials.parseTortugaPage = function (html, tabName) {
+      var res = {
+        seasons: [],
+        movies: []
+      };
+      var field = function field(name) {
+        var m = html.match(new RegExp('\\b' + name + '\\s*:\\s*"([^"]*)"'));
+        return m ? uaserials.decodeTortuga(m[1]) : '';
+      };
+      var file = field('file');
+      if (!file) return res;
+
+      if (file.charAt(0) === '[') {
+        var list;
+
+        try {
+          list = JSON.parse(file);
+        } catch (e) {
+          return res;
+        }
+
+        list.forEach(function (season) {
+          res.seasons.push({
+            title: (season.title || 'Сезон ' + (season.season || season.number || '')) + (tabName ? ' (' + tabName + ')' : ''),
+            episodes: (season.folder || []).map(function (ep) {
+              return {
+                title: ep.title || 'Серія ' + (ep.number || ''),
+                sounds: uaserials.parseVoices(ep.file || '', tabName)
+              };
+            }).filter(function (ep) {
+              return ep.sounds.length;
+            })
+          });
+        });
+      } else {
+        uaserials.parseVoices(file, tabName, field('subtitle')).forEach(function (v) {
+          res.movies.push(v);
+        });
+      }
+
+      return res;
     };
 
     uaserials.initSettings = function () {

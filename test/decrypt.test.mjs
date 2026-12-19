@@ -18,7 +18,7 @@ function encryptLikeSite(pass, plaintext) {
 async function loadDecrypt() {
   const src = await readFile(new URL('../src/uaserials.js', import.meta.url), 'utf8');
   const a = src.indexOf('    uaserials.decryptTag =');
-  const b = src.indexOf('    // TODO(milestone 2)');
+  const b = src.indexOf('    // tortuga.tw TortugaCore fields');
   const code = (await bundleCrypto(['pbkdf2', 'sha512', 'aes', 'enc-hex', 'enc-utf8'])) +
     'function uaserials() {}\n' + src.slice(a, b) + '\nreturn uaserials.decryptTag;';
   return new Function(code)();

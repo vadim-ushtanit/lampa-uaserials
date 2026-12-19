@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "dev-proxy",
+      "runtimeExecutable": "node",
+      "runtimeArgs": ["scripts/dev-proxy.mjs", "8787"],
+      "port": 8787
+    }
+  ]
+}

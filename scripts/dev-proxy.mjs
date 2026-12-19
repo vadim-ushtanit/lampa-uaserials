@@ -1,0 +1,58 @@
+// Local CORS proxy for testing the plugin in Lampa's web version (browser blocks uaserials.com
+// and tortuga.tw pages cross-origin). Understands the same URL format as upstream's
+// cloudflare_worker.js ("enc/<base64 prefix>/<rest>", "param/Name=value/").
+// Only forwards to uaserials.com and tortuga.tw. Listens on 127.0.0.1 only.
+// Usage: node scripts/dev-proxy.mjs [port]   then set Proxy URL in Lampa to http://127.0.0.1:<port>/
+import http from 'node:http';
+
+const port = Number(process.argv[2] || process.env.PORT || 8787);
+const ALLOWED = /(^|\.)(uaserials\.com|tortuga\.tw)$/;
+const UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36';
+
+function parseTarget(path) {
+  let api = path.replace(/^\/+/, '');
+  const headers = {};
+  for (;;) {
+    if (api.startsWith('param/')) {
+      api = api.slice(6);
+      const i = api.indexOf('/');
+      const p = i === -1 ? api : api.slice(0, i);
+      api = i === -1 ? '' : api.slice(i + 1);
+      const eq = p.indexOf('=');
+      if (eq !== -1) headers[decodeURIComponent(p.slice(0, eq))] = decodeURIComponent(p.slice(eq + 1));
+    } else if (api.startsWith('enc/')) {
+      api = api.slice(4);
+      const i = api.indexOf('/');
+      api = i === -1 ? atob(decodeURIComponent(api)) : atob(decodeURIComponent(api.slice(0, i))) + api.slice(i + 1);
+    } else break;
+  }
+  return { url: new URL(api), headers };
+}
+
+const cors = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': '*',
+  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+  'Access-Control-Allow-Private-Network': 'true',
+};
+
+http.createServer(async (req, res) => {
+  if (req.method === 'OPTIONS') return res.writeHead(204, cors).end();
+  let target;
+  try {
+    target = parseTarget(req.url);
+    if (!/^https?:$/.test(target.url.protocol) || !ALLOWED.test(target.url.hostname)) throw new Error('host not allowed');
+  } catch (e) {
+    res.writeHead(400, { ...cors, 'Content-Type': 'text/plain' }).end('bad target: ' + e.message);
+    return;
+  }
+  try {
+    const up = await fetch(target.url, { headers: { 'User-Agent': UA, ...target.headers }, redirect: 'follow' });
+    const body = Buffer.from(await up.arrayBuffer());
+    console.log(up.status, target.url.href.slice(0, 120));
+    res.writeHead(up.status, { ...cors, 'Content-Type': up.headers.get('content-type') || 'text/plain' }).end(body);
+  } catch (e) {
+    console.log('ERR', target.url.href.slice(0, 120), e.message);
+    res.writeHead(502, { ...cors, 'Content-Type': 'text/plain' }).end('upstream error: ' + e.message);
+  }
+}).listen(port, '127.0.0.1', () => console.log(`dev proxy on http://127.0.0.1:${port}/`));

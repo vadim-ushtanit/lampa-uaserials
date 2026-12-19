@@ -37,11 +37,15 @@ node scripts/build.mjs path/to/online_mod.js # or use a local copy
 |---|---|
 | Search on uaserials.com (original title, then localized) | done |
 | Matching to the Lampa card (title + year), "similar" list otherwise | done |
-| Title page fetch, player blob extraction | done |
 | Decrypt `player-control` blob: PBKDF2-SHA512 (999) + AES-CBC, bundled crypto-js | done, tested |
-| Passphrase for that blob | **missing**: `uaserials.DEFAULT_KEY` is empty |
-| Seasons / voices filters, episode list, lazy playlist | done (untested against real data) |
-| Decode tortuga.tw `file` / `subtitle` (base64, XOR `0x5f + 7*i`) → HLS + VTT | done, tested |
+| Player passphrase (`uaserials.DEFAULT_KEY`, overridable in settings) | done |
+| tortuga.tw page → playlist: base64, byte 0 = marker m, XOR `(m + 13 + 7*i)` | done, tested |
+| Series: seasons → episodes → voices (direct HLS + VTT subtitles) | done |
+| Films: one HLS link + subtitles | done |
+
+How a title resolves: uaserials page → decrypted tabs (`Плеєр` → `tortuga.tw/embed/ID` for series,
+`tortuga.tw/vod/ID` for films; `Трейлер` is skipped) → the tortuga page's `file` field → for series a
+JSON playlist whose episodes list voices as `{Voice}url(subtitle:[Label]url);…`.
 
 Stream links carry an IP subnet and an expiry, so the device that plays must be the one that
 fetched the tortuga page (fine on Android; a proxy's IP would get baked in). The HLS itself
@@ -55,3 +59,6 @@ uaserials.com sends no CORS headers. The Android Lampa app can request it direct
 webOS and Tizen builds need a proxy: deploy upstream's `cloudflare_worker.js` to your own
 Cloudflare account, then in Lampa → Settings → Online → UASerials turn on the proxy and set
 its URL.
+
+For local testing in a browser there is `node scripts/dev-proxy.mjs 8787` (forwards only to
+uaserials.com and tortuga.tw); set the proxy URL to `http://127.0.0.1:8787/`.
