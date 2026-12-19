@@ -316,10 +316,24 @@
         });
       }
 
+      // tortuga's CDN answers 403 to any request with a foreign Origin header, which every
+      // browser XHR player (hls.js) sends. Native players (Android) send none and play direct.
+      // With the proxy enabled, route streams through it too: it sends no Origin, and it is
+      // the same IP that fetched the tortuga page (links are bound to that IP's subnet).
+      // Relative playlist/segment paths resolve under the proxied URL, so no rewriting needed.
+      function streamUrl(url) {
+        return prox && url ? component.proxyLink(url, prox) : url;
+      }
+
       function toPlay(element, title) {
         return {
-          url: element.file,
-          subtitles: element.subtitles,
+          url: streamUrl(element.file),
+          subtitles: element.subtitles ? element.subtitles.map(function (s) {
+            return {
+              label: s.label,
+              url: streamUrl(s.url)
+            };
+          }) : false,
           timeline: element.timeline,
           title: title
         };

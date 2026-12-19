@@ -47,9 +47,11 @@ How a title resolves: uaserials page → decrypted tabs (`Плеєр` → `tortu
 `tortuga.tw/vod/ID` for films; `Трейлер` is skipped) → the tortuga page's `file` field → for series a
 JSON playlist whose episodes list voices as `{Voice}url(subtitle:[Label]url);…`.
 
-Stream links carry an IP subnet and an expiry, so the device that plays must be the one that
-fetched the tortuga page (fine on Android; a proxy's IP would get baked in). The HLS itself
-allows cross-origin playback and has no encryption.
+Stream links carry an IP subnet and an expiry, and tortuga's CDN returns 403 to any request with
+a foreign `Origin` header (every browser XHR player sends one; native players such as Android's
+send none). So: without a proxy, streams play direct (Android). With the proxy enabled, streams
+are played through the proxy too: it sends no Origin and has the IP the link was issued to.
+Mind that this sends video traffic through your proxy. The HLS itself has no encryption.
 
 Tests: `npm test`.
 
