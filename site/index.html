@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lampa: online_mod + UASerials</title>
+<style>
+  body { font: 16px/1.5 system-ui, sans-serif; max-width: 42rem; margin: 3rem auto; padding: 0 1rem; color: #222; }
+  code { background: #f2f2f2; padding: .15em .4em; border-radius: 4px; word-break: break-all; }
+</style>
+</head>
+<body>
+<h1>online_mod + UASerials</h1>
+<p>Lampa plugin: the <a href="https://github.com/nb557/plugins">nb557 online_mod</a> plugin with an extra <b>UASerials</b> source.</p>
+<p>Add this URL in Lampa → Settings → Extensions → Add plugin:</p>
+<p><code id="url">online_mod.js</code></p>
+<p>Install this <i>instead of</i> the original online_mod, not alongside it (they share settings and component names).</p>
+<script>
+  document.getElementById('url').textContent = new URL('online_mod.js', location.href).href;
+</script>
+</body>
+</html>
